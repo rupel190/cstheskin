@@ -1,5 +1,5 @@
 import type { Cookies } from '@sveltejs/kit';
-import { v4 as uuidv4 } from 'uuid';
+import { base } from '$app/paths';
 
 export interface SkinProgress {
 	attempts: number;
@@ -7,7 +7,6 @@ export interface SkinProgress {
 }
 
 export interface GameState {
-	player_id: string;
 	skin_progress: Record<string, SkinProgress>;
 }
 
@@ -28,8 +27,11 @@ function isValidUUID(uuid: string): boolean {
 //
 // Shape: "<base64url json>.<base64url hmac>"
 
+// Scoped to the game, so the rest of rupel.xyz never receives it.
+const COOKIE_NAME = 'guesstheskin_progress';
+
 const COOKIE_OPTS = {
-	path: '/',
+	path: base || '/',
 	maxAge: 365 * 24 * 60 * 60, // 1 year
 	httpOnly: true,
 	secure: true,
@@ -151,21 +153,30 @@ async function writeProgress(
 ): Promise<void> {
 	if (!secret) return; // nothing to sign with — don't write a cookie we'd reject on read
 	const payload = b64url(enc.encode(JSON.stringify(trim(progress))));
-	cookies.set('skin_progress', `${payload}.${await sign(payload, secret)}`, COOKIE_OPTS);
+	cookies.set(COOKIE_NAME, `${payload}.${await sign(payload, secret)}`, COOKIE_OPTS);
 }
 
-export async function getGameState(cookies: Cookies, platform?: App.Platform): Promise<GameState> {
-	let player_id = cookies.get('player_id');
+// Until December 2026 the game set two cookies for all of rupel.xyz (path '/'): `skin_progress`,
+// and a random `player_id` that nothing ever read. A returning player's progress moves into the
+// scoped cookie on their next visit and the old ones are deleted. The new cookie has a new name
+// rather than the old name on a narrower path: SvelteKit keys pending cookies by name alone, so
+// deleting the old one and setting the new one in the same response would collide.
+const LEGACY_OPTS = { path: '/' } as const;
 
-	// Generate new player ID if none exists or invalid
-	if (!player_id || !isValidUUID(player_id)) {
-		player_id = uuidv4();
-		cookies.set('player_id', player_id, COOKIE_OPTS);
+export async function getGameState(cookies: Cookies, platform?: App.Platform): Promise<GameState> {
+	const secret = secretOf(platform);
+	const legacy = cookies.get('skin_progress');
+	for (const name of ['player_id', 'skin_progress']) {
+		if (cookies.get(name) !== undefined) cookies.delete(name, LEGACY_OPTS);
 	}
 
-	const skin_progress = await readProgress(cookies.get('skin_progress'), secretOf(platform));
+	const current = cookies.get(COOKIE_NAME);
+	if (current !== undefined) return { skin_progress: await readProgress(current, secret) };
 
-	return { player_id, skin_progress };
+	// No scoped cookie yet: carry the old progress over, if there is any.
+	const skin_progress = await readProgress(legacy, secret);
+	if (legacy) await writeProgress(cookies, skin_progress, secret);
+	return { skin_progress };
 }
 
 export async function updateSkinProgress(
