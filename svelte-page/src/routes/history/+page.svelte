@@ -1,6 +1,7 @@
 <script lang="ts">
   import { base } from "$app/paths";
 	import { onMount } from "svelte";
+	import SiteFooter from "$lib/SiteFooter.svelte";
 	import type { GameHistoryItem } from "../api/history/+server.js";
 
 	interface GameStats {
@@ -213,4 +214,5 @@
 			</a>
 		</div>
 	{/if}
+	<SiteFooter />
 </div>

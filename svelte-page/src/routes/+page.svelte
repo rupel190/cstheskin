@@ -2,6 +2,7 @@
   import { base } from "$app/paths";
   import { onMount } from "svelte";
   import AutocompleteInput from "$lib/AutocompleteInput.svelte";
+  import SiteFooter from "$lib/SiteFooter.svelte";
 
   let imageUrl = "";
   let guess = "";
@@ -325,4 +326,5 @@
       {/if}
     </div>
   </div>
+  <SiteFooter />
 </div>
